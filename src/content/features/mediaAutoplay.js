@@ -25,6 +25,8 @@
  *   Carousel Autoplay (htmlClass: `pt-autoplay-carousel`) → CarouselAutoplayFeature
  *     1. Advances carousel pins one slide forward (wraps last→first) on a
  *        timer — the interval is a user setting (0.1–1000 s slider).
+ *     2. Each pin keeps its own randomized schedule (±20% jitter + staggered
+ *        start) so visible carousels don't swipe in lockstep.
  *
  * Performance:
  *   - Every element is processed at most once (data marker).
@@ -848,6 +850,11 @@ export const CAROUSEL_SELECTORS = {
 /** Slides are 100% of the row wide; Pinterest shifts all of them via transform. */
 const SLIDE_STEP_PCT = 100;
 
+/** Max deviation of a single advance from the base interval (fraction of it). */
+const JITTER_RATIO = 0.5;
+/** Heartbeat cap, ms — keeps per-pin randomized due times reasonably accurate. */
+const TICK_MS_MAX = 250;
+
 /**
  * Advance a pin's carousel one slide forward (wraps last → first).
  *
@@ -894,17 +901,20 @@ export class CarouselAutoplayFeature extends BaseFeature {
     super(config);
     /** @type {number|null} */
     this._timer = null;
+    /** @type {WeakMap<Element, number>} pin → timestamp (ms) of its next swipe */
+    this._nextSwipeAt = new WeakMap();
     this._tick = this._tick.bind(this);
   }
 
   onEnable() {
-    this._tick(); // first pass right away
-    this._timer = setInterval(this._tick, this._intervalMs());
+    this._tick(); // first pass right away — seeds per-pin schedules
+    this._timer = setInterval(this._tick, this._tickMs());
   }
 
   onDisable() {
     clearInterval(this._timer);
     this._timer = null;
+    this._nextSwipeAt = new WeakMap();
   }
 
   /** Persisted swipe interval, seconds → ms (clamped to the 0.1–1000 range). */
@@ -914,20 +924,44 @@ export class CarouselAutoplayFeature extends BaseFeature {
     return Math.min(Math.max(sec, INTERVAL_SETTING.min), INTERVAL_SETTING.max) * 1000;
   }
 
-  /** Popup changed the interval — restart the running timer with it. */
-  onSettings() {
-    if (this._timer == null) return;
-    clearInterval(this._timer);
-    this._timer = setInterval(this._tick, this._intervalMs());
+  /** Heartbeat length — short enough to honor the per-pin jitter. */
+  _tickMs() {
+    return Math.min(TICK_MS_MAX, this._intervalMs());
   }
 
-  /** One timer for all pins; hover pauses, offscreen pins are skipped. */
+  /** Randomized delay until a pin's next swipe: interval ± JITTER_RATIO. */
+  _nextDelayMs() {
+    const interval = this._intervalMs();
+    const jitter = (Math.random() * 2 - 1) * interval * JITTER_RATIO;
+    return Math.max(this._tickMs(), interval + jitter);
+  }
+
+  /** Popup changed the interval — restart the timer and re-stagger the pins. */
+  onSettings() {
+    this._nextSwipeAt = new WeakMap();
+    if (this._timer == null) return;
+    clearInterval(this._timer);
+    this._timer = setInterval(this._tick, this._tickMs());
+  }
+
+  /** One heartbeat for all pins; each pin swipes on its own randomized schedule. */
   _tick() {
     if (document.hidden) return;
+    const now = performance.now();
     for (const pin of document.querySelectorAll(CAROUSEL_SELECTORS.pin)) {
       if (pin.matches(':hover')) continue;
       const r = pin.getBoundingClientRect();
       if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
+
+      const dueAt = this._nextSwipeAt.get(pin);
+      if (dueAt == null) {
+        // First sighting: spread carousels out over one interval so they
+        // don't all advance at the same instant.
+        this._nextSwipeAt.set(pin, now + Math.random() * this._intervalMs());
+        continue;
+      }
+      if (now < dueAt) continue;
+      this._nextSwipeAt.set(pin, now + this._nextDelayMs());
       autoSwipe(pin); // false for non-carousels — that IS the filter
     }
   }
