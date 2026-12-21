@@ -4,13 +4,23 @@
   "version": "0.3.8",
   "description": "Modular Pinterest UI tweaks — dark mode, bars/pin hiding, media autoplay.",
   "permissions": ["storage"],
+  "icons": {
+    "16": "img/icon16.png",
+    "32": "img/icon32.png",
+    "48": "img/icon48.png",
+    "128": "img/icon128.png"
+  },
   "background": {
     "service_worker": "src/background/service-worker.js",
     "type": "module"
   },
   "action": {
     "default_title": "BetterPinterest",
-    "default_popup": "src/popup/popup.html"
+    "default_popup": "src/popup/popup.html",
+    "default_icon": {
+      "16": "img/icon16.png",
+      "32": "img/icon32.png"
+    }
   },
   "content_scripts": [
     {

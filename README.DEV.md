@@ -20,6 +20,8 @@ modules directly from `src/`.
 
 ```text
 ├── manifest.json               # MV3 config (content script + popup + SW)
+├── logo.svg                    # master vector logo (rasterized into icons/)
+├── icons                       # extension icons: icon16/32/48/128.png
 └── src
     ├── background
     │   └── service-worker.js   # seeds defaults; message-routing extension point

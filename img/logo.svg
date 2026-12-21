@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="bp-logo-title">
+  <title id="bp-logo-title">BetterPinterest</title>
+
+  <!-- Squircle: Pinterest red, the same brand red used across the extension UI. -->
+  <rect width="512" height="512" rx="116" fill="#E60023"/>
+
+  <!-- Toggle track: the extension's core gesture — flip a switch. -->
+  <rect x="76" y="158" width="360" height="196" rx="98" fill="#FFFFFF"/>
+
+  <!-- Diamond knob at the "on" position: a nod to the original CSS-drawn
+       placeholder (red tile + white diamond), now the thing you switch. -->
+  <rect x="279" y="196" width="118" height="118" rx="19" transform="rotate(45 338 256)" fill="#E60023"/>
+</svg>
