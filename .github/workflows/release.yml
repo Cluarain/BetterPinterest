@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      # Optional AMO API credentials (addons.mozilla.org -> API keys).
+      # When both secrets are set, Firefox signing produces an installable .xpi.
+      WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+      WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build Chrome and Firefox packages
+        run: node scripts/package.mjs --tag "$GITHUB_REF_NAME"
+
+      - name: Install web-ext
+        run: npm install --global web-ext@10
+
+      - name: Sign Firefox package with AMO (unlisted)
+        if: env.WEB_EXT_API_KEY != '' && env.WEB_EXT_API_SECRET != ''
+        run: |
+          web-ext sign \
+            --source-dir dist/firefox \
+            --artifacts-dir artifacts \
+            --channel unlisted
+          ls artifacts/*.xpi
+          VERSION=$(node -p "require('./manifest.json').version")
+          for f in artifacts/*.xpi; do
+            mv "$f" "artifacts/betterpinterest-firefox-signed-v${VERSION}.xpi"
+          done
+
+      - name: List release assets
+        run: ls -lh artifacts
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: betterpinterest-packages
+          path: artifacts/*
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" artifacts/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" artifacts/* \
+              --title "BetterPinterest $GITHUB_REF_NAME" \
+              --generate-notes \
+              --verify-tag
+          fi

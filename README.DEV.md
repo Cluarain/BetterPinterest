@@ -56,8 +56,12 @@ uses a generated copy (`dist/firefox/`) from the dependency-free
 
 ```text
 ├── manifest.json               # MV3 config for Chromium (content + popup + SW)
+├── .github
+│   └── workflows
+│       └── release.yml         # tag v* -> build zips, sign (optional), GitHub Release
 ├── scripts
-│   └── build-firefox.mjs       # copies to dist/firefox/ with background.scripts
+│   ├── build-firefox.mjs       # copies to dist/firefox/ with background.scripts
+│   └── package.mjs             # build Chrome + Firefox zips into artifacts/
 └── src
     ├── shared
     │   └── browser.js          # cross-browser `browser` namespace shim
@@ -206,6 +210,29 @@ The current rules in `master.css` / `MEDIA_SELECTORS` in `mediaAutoplay.js` use
 the placeholder selectors from the design doc; candidate selectors observed in
 community userscripts (2025–2026) are listed as comments in both files. When a
 toggle stops working, that is where to look first.
+
+## Release & packaging
+
+- **Local package:** `node scripts/package.mjs [--tag vX.Y.Z]` (no npm
+  dependencies; uses `tar.exe` on Windows and `zip` on Linux/macOS). Outputs
+  `dist/chrome/`, `dist/firefox/` and `artifacts/betterpinterest-{chrome,firefox}-v<version>.zip`.
+  With `--tag`, the script fails if the tag differs from `manifest.json`'s
+  `version`.
+- **CI release:** pushing a `v*` tag runs `.github/workflows/release.yml`:
+  packages both browsers, runs `web-ext sign --channel unlisted` when the
+  repository secrets `WEB_EXT_API_KEY` / `WEB_EXT_API_SECRET` are present
+  (rename the resulting `.xpi` to
+  `betterpinterest-firefox-signed-v<version>.xpi`), uploads workflow artifacts,
+  and creates or updates the GitHub Release with every file from `artifacts/`.
+  Without the secrets the release still succeeds with the two unsigned zips.
+- **AMO notes:** the signed `.xpi` is what regular Firefox installs
+  persistently; unlisted signing allows self-distribution. AMO rejects
+  re-uploading the same version, so bump `manifest.json` before each release.
+  The dynamic `import(runtime.getURL(...))` warnings from `web-ext lint` are
+  expected (`UNSAFE_VAR_ASSIGNMENT`), not errors.
+- **Chrome notes:** `.zip` is what the Chrome Web Store accepts for upload.
+  Unpacked loading works only with developer mode; self-hosted `.crx` installs
+  are restricted to managed/enterprise environments.
 
 ## Debugging
 

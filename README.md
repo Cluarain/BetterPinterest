@@ -68,9 +68,34 @@ rejects `background.scripts`, Firefox has no `background.service_worker`):
 5. Open `https://www.pinterest.com`, click the toolbar icon, flip a toggle.
 
 A temporary add-on is removed when Firefox closes. For a persistent install,
-package/sign `dist/firefox/` through [addons.mozilla.org](https://addons.mozilla.org/developers/)
-(AMO requires the listed `browser_specific_settings.gecko.id`) or run
-`web-ext run --source-dir dist/firefox` during development.
+use the signed `.xpi` from a GitHub Release (AMO signing), or package/sign
+`dist/firefox/` through [addons.mozilla.org](https://addons.mozilla.org/developers/)
+(AMO requires the listed `browser_specific_settings.gecko.id`). During
+development run `web-ext run --source-dir dist/firefox`.
+
+## Releases (ready-made packages)
+
+Every `v*` tag pushed to GitHub triggers
+[`.github/workflows/release.yml`](.github/workflows/release.yml), which builds
+both browser packages and attaches them to the GitHub Release:
+
+| Asset | What it is | How to use |
+| --- | --- | --- |
+| `betterpinterest-chrome-v<version>.zip` | Chromium MV3 package (`background.service_worker`) | Upload to the Chrome Web Store, or unzip and **Load unpacked** |
+| `betterpinterest-firefox-v<version>.zip` | Firefox MV3 package (`background.scripts`) | Submit to addons.mozilla.org, or unzip and load `manifest.json` as a temporary add-on |
+| `betterpinterest-firefox-signed-v<version>.xpi` | AMO-signed Firefox package (produced when the `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` repository secrets are configured) | Open with Firefox (or drag into a Firefox window) to install persistently |
+
+Local packaging (same script as CI):
+
+```bash
+node scripts/package.mjs          # writes artifacts/*.zip + dist/{chrome,firefox}/
+node scripts/package.mjs --tag v0.4.0   # also checks the tag matches manifest version
+```
+
+To cut a release: bump `version` in `manifest.json`, commit, then
+`git tag vX.Y.Z && git push origin vX.Y.Z`. The workflow checks that the tag
+matches the manifest version, packages both targets, optionally signs the
+Firefox build through AMO, and creates/updates the GitHub Release.
 
 ## Notes / limitations
 
