@@ -211,7 +211,33 @@ the placeholder selectors from the design doc; candidate selectors observed in
 community userscripts (2025–2026) are listed as comments in both files. When a
 toggle stops working, that is where to look first.
 
+## Local dev install
+
+- **Chrome / Edge:** open `chrome://extensions` (or `edge://extensions`), enable
+  **Developer mode**, click **Load unpacked**, select the repository root
+  (`manifest.json` is there).
+- **Firefox:** run `node scripts/build-firefox.mjs`, open
+  `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**,
+  select `dist/firefox/manifest.json` (or run
+  `web-ext run --source-dir dist/firefox`).
+
 ## Release & packaging
+
+### Trigger a release
+
+A normal push to `main` does **not** run the release workflow — it only runs
+when a tag starting with `v` is pushed, and the tag must match `manifest.json`'s
+`version`:
+
+```bash
+# 1. bump "version" in manifest.json (e.g. 0.4.1), commit, push to main
+git tag v0.4.1
+git push origin v0.4.1
+```
+
+Then watch **GitHub → Actions → Release**. When the run finishes, open
+**GitHub → Releases** — the workflow publishes the Chrome zip, the Firefox zip
+and (when AMO secrets are configured) the signed Firefox `.xpi`.
 
 - **Local package:** `node scripts/package.mjs [--tag vX.Y.Z]` (no npm
   dependencies; uses `tar.exe` on Windows and `zip` on Linux/macOS). Outputs
@@ -225,6 +251,11 @@ toggle stops working, that is where to look first.
   `betterpinterest-firefox-signed-v<version>.xpi`), uploads workflow artifacts,
   and creates or updates the GitHub Release with every file from `artifacts/`.
   Without the secrets the release still succeeds with the two unsigned zips.
+  The workflow requests `permissions: contents: write`; if publishing the
+  release fails with a 403, enable **Settings → Actions → General → Workflow
+  permissions → Read and write permissions** for the repository.
+  Do not re-push/move an already-published tag after a successful AMO signing:
+  AMO rejects the same version twice — bump the version and tag instead.
 - **AMO notes:** the signed `.xpi` is what regular Firefox installs
   persistently; unlisted signing allows self-distribution. AMO rejects
   re-uploading the same version, so bump `manifest.json` before each release.
