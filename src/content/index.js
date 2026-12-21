@@ -3,7 +3,8 @@
  * ============================================================================
  * Manifest V3 content scripts cannot use static ES imports, so this file is a
  * plain (non-module) script that dynamic-imports the extension ES modules via
- * chrome.runtime.getURL(). Every imported file must be listed under
+ * runtime.getURL() (Firefox: `browser.runtime.getURL`, Chromium:
+ * `chrome.runtime.getURL`). Every imported file must be listed under
  * `web_accessible_resources` in manifest.json.
  *
  * Boot sequence (see bootstrap()):
@@ -27,17 +28,22 @@
     /* documentElement not ready */
   }
 
+  // Firefox exposes promise-based APIs on `browser`; Chromium MV3 exposes the
+  // same on `chrome` (Chrome 148+ also mirrors `browser`). Prefer `browser` so
+  // dynamic imports and listeners use the native namespace on both engines.
+  const api = globalThis.browser ?? globalThis.chrome;
+
   const LOG_PREFIX = '[pt-tweaker]';
   const STYLE_ID = 'pt-master-styles';
-  const MASTER_CSS_URL = chrome.runtime.getURL('src/content/styles/master.css');
+  const MASTER_CSS_URL = api.runtime.getURL('src/content/styles/master.css');
 
   /** Message contract shared with popup.js and the background worker. */
   const MESSAGE_TYPE = 'PT_TWEAKER_TOGGLE';
 
   const MODULE_URLS = {
-    registry: chrome.runtime.getURL('src/content/core/registry.js'),
-    storage: chrome.runtime.getURL('src/content/core/storage.js'),
-    features: chrome.runtime.getURL('src/content/features/index.js'),
+    registry: api.runtime.getURL('src/content/core/registry.js'),
+    storage: api.runtime.getURL('src/content/core/storage.js'),
+    features: api.runtime.getURL('src/content/features/index.js'),
   };
 
   /** @type {import('./core/registry.js').FeatureRegistry|null} */
@@ -70,7 +76,7 @@
     console.info(`${LOG_PREFIX} "${id}" = ${enabled} (via pt-tweaker:toggle event)`);
   });
 
-  chrome.storage.onChanged.addListener((changes, area) => {
+  api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (!bootstrapped || !registry) {
       pendingChanges.push(changes);
@@ -159,7 +165,7 @@
 
     // Secondary transport: direct messages from the popup (idempotent — the
     // same state change also arrives via the storage event above).
-    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (!message || message.type !== MESSAGE_TYPE) return;
       const { featureId, enabled } = message;
       if (registry?.has(featureId)) registry.apply(featureId, enabled);
@@ -201,14 +207,15 @@
       err,
     );
     console.error(
-      `${LOG_PREFIX}  1) every file imported via import(chrome.runtime.getURL(...)) ` +
+      `${LOG_PREFIX}  1) every file imported via import(runtime.getURL(...)) ` +
         'is listed under "web_accessible_resources" in manifest.json;',
     );
     console.error(
       `${LOG_PREFIX}  2) the page URL matches "content_scripts.matches" in manifest.json;`,
     );
     console.error(
-      `${LOG_PREFIX}  3) the extension was re-loaded on chrome://extensions and the Pinterest tab was refreshed.`,
+      `${LOG_PREFIX}  3) the extension was re-loaded at chrome://extensions ` +
+        '(or about:debugging#/runtime/this-firefox) and the Pinterest tab was refreshed.',
     );
     console.error(
       `${LOG_PREFIX}  4) "<html data-pt-tweaker>" in the Elements panel reads ` +

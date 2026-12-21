@@ -285,6 +285,7 @@ export class VideoAutoplayFeature extends BaseFeature {
     // Bound handlers (so they can be removed later)
     this._onVisibilityChange = this._onVisibilityChange.bind(this);
     this._onAggressiveCanPlay = this._onAggressiveCanPlay.bind(this);
+    this._onAggressivePause = this._onAggressivePause.bind(this);
     this._fallbackScan = this._fallbackScan.bind(this);
 
     logDebug('VideoAutoplayFeature constructed');
@@ -599,6 +600,12 @@ export class VideoAutoplayFeature extends BaseFeature {
     this._startHeartbeat();
 
     document.addEventListener('visibilitychange', this._onVisibilityChange);
+    // Firefox runs content scripts in an Xray isolated world: patching
+    // HTMLMediaElement.prototype.pause above only affects this script's
+    // wrapper, not the page's player code. Re-play on the paused event instead
+    // (capture phase — media events don't bubble) so a Pinterest pause() is
+    // undone immediately rather than waiting for the 600 ms heartbeat.
+    document.addEventListener('pause', this._onAggressivePause, true);
 
     // Fallback scan — catches videos React reuses without addedNodes,
     // and nudges video pins that still lack a <video>.
@@ -624,6 +631,7 @@ export class VideoAutoplayFeature extends BaseFeature {
     this._aggressiveIo?.disconnect();
     this._aggressiveMo?.disconnect();
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    document.removeEventListener('pause', this._onAggressivePause, true);
 
     // Release every force-played video so Pinterest can pause it again.
     this._aggressiveVideos.forEach((video) => {
@@ -680,6 +688,16 @@ export class VideoAutoplayFeature extends BaseFeature {
     if (video.hasAttribute(FORCE_PLAY_ATTR) && video.paused) {
       this._tryPlay(video);
     }
+  }
+
+  /** Resume a force-played, visible video when the page pauses it (Firefox path). */
+  _onAggressivePause(event) {
+    const video = event.target;
+    if (!(video instanceof HTMLMediaElement)) return;
+    if (!video.hasAttribute(FORCE_PLAY_ATTR)) return;
+    if (document.hidden) return;
+    if (!VideoAutoplayFeature._isElementInViewport(video)) return;
+    this._tryPlay(video);
   }
 
   /** Force muted / loop / playsinline attributes (anti-React). */

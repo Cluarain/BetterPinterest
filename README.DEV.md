@@ -5,7 +5,8 @@ For the project overview and user installation, see [README.md](./README.md).
 
 ## Architecture principles
 
-1. **State** lives in `chrome.storage.local` (single source of truth).
+1. **State** lives in `browser.storage.local` (single source of truth; see
+   Cross-browser notes below).
 2. **CSS does the styling.** One master stylesheet is injected once
    (`<style id="pt-master-styles">`); toggling a feature only adds/removes a
    class on `<html>` (`pt-dark`, `pt-hide-search`, ...). No inline styles,
@@ -13,23 +14,60 @@ For the project overview and user installation, see [README.md](./README.md).
 3. **JS stays tiny.** Only features that need real logic subclass `BaseFeature`;
    the shared `FeatureRegistry` handles init / enable / disable / revert.
 
-There is **no build step**: the content script uses dynamic `import()` of ES
-modules directly from `src/`.
+There is **no bundler/compiler**: the content script uses dynamic `import()` of
+ES modules directly from `src/`. Chromium loads the repo root as-is; Firefox
+uses a generated copy (`dist/firefox/`) from the dependency-free
+`scripts/build-firefox.mjs` only because the background declaration differs.
+
+## Cross-browser notes (Chromium + Firefox)
+
+- **`browser` namespace shim** — `src/shared/browser.js` exports
+  `globalThis.browser ?? globalThis.chrome`. Firefox's `chrome.*` is
+  callback-based (`await chrome.storage.local.get()` yields `undefined`), so
+  every ES module imports `browser` from the shim instead of using `chrome.*`
+  directly. The classic content-script entry (`src/content/index.js`) uses the
+  same one-line fallback inline because it cannot use static imports.
+- **Per-browser background manifest** — `manifest.json` (repo root, used by
+  Chromium) declares `background.service_worker` only. Chromium MV3 rejects
+  `background.scripts` (`'background.scripts' requires manifest version of 2 or
+  lower`), while Firefox has no `background.service_worker` and runs
+  `background.scripts` with `"type": "module"` as a non-persistent event page.
+  `scripts/build-firefox.mjs` copies the extension to `dist/firefox/` and swaps
+  only the `background` key; both manifests load the same
+  `src/background/service-worker.js` as an ES module. Re-run the script after
+  editing manifest or source files.
+- **Firefox metadata** — `browser_specific_settings.gecko` carries the add-on
+  `id`, `strict_min_version` (142.0 — first version where
+  `data_collection_permissions` is supported on both desktop and Android),
+  and `data_collection_permissions` (`none`; required by AMO since Firefox 140,
+  ignored by Chromium). Chrome ignores the whole `browser_specific_settings`
+  key.
+- **Xray isolated world** — Firefox content scripts cannot monkey-patch page
+  JS prototypes (`HTMLMediaElement.prototype.pause` only affects the content
+  script's wrapper). `mediaAutoplay` therefore also listens for the capture
+  `pause` event and relies on its heartbeat; DOM/CSS features behave the same.
+- **CSS** — `master.css` / `popup.css` use CSS nesting, `:has()`, and alt text
+  in `content` (all supported in Firefox 142+). `scrollbar-width: thin` covers
+  Firefox where `::-webkit-scrollbar` does not apply. When adding a new imported module,
+  remember `web_accessible_resources` (Firefox enforces it for dynamic
+  imports from `moz-extension://` URLs too).
 
 ## Project structure
 
 ```text
-├── manifest.json               # MV3 config (content script + popup + SW)
-├── logo.svg                    # master vector logo (rasterized into icons/)
-├── icons                       # extension icons: icon16/32/48/128.png
+├── manifest.json               # MV3 config for Chromium (content + popup + SW)
+├── scripts
+│   └── build-firefox.mjs       # copies to dist/firefox/ with background.scripts
 └── src
+    ├── shared
+    │   └── browser.js          # cross-browser `browser` namespace shim
     ├── background
     │   └── service-worker.js   # seeds defaults; message-routing extension point
     ├── content
     │   ├── index.js            # entry point: injects styles, boots registry
     │   ├── core
     │   │   ├── registry.js     # BaseFeature / CssFeature / FeatureRegistry
-    │   │   ├── storage.js      # promise wrapper for chrome.storage.local
+    │   │   ├── storage.js      # promise wrapper for browser.storage.local
     │   │   └── observer.js     # MutationObserver wrapper (rAF batching)
     │   ├── features
     │   │   ├── index.js        # catalogue + FEATURE_GROUPS + DEFAULT_STATE
@@ -48,9 +86,9 @@ modules directly from `src/`.
 ## Data flow
 
 1. User clicks a toggle in the popup.
-2. `popup.js` writes `chrome.storage.local` and sends a `PT_TWEAKER_TOGGLE`
+2. `popup.js` writes `browser.storage.local` and sends a `PT_TWEAKER_TOGGLE`
    message to the background worker (routing / logging extension point).
-3. Content scripts receive the change via `chrome.storage.onChanged` (and, as a
+3. Content scripts receive the change via `browser.storage.onChanged` (and, as a
    redundant path, the runtime message) and call `registry.apply(id, enabled)`.
 4. CSS features: the registry adds/removes the html class — `master.css` does
    the rest. JS features: `feature.enable()` / `feature.disable()` run.
@@ -182,7 +220,8 @@ toggle stops working, that is where to look first.
 - Toggle a feature live from the page console:
   `document.dispatchEvent(new CustomEvent('pt-tweaker:toggle', { detail: { id: 'darkMode', enabled: true } }))`
 - After editing content scripts, reload the extension at `chrome://extensions`
-  and refresh the Pinterest tab (content scripts don't hot-reload).
+  (Chromium) or `about:debugging#/runtime/this-firefox` (Firefox) and refresh
+  the Pinterest tab (content scripts don't hot-reload).
 
 ## Notes / limitations
 

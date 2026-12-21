@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BetterPinterest",
-  "version": "0.3.8",
+  "version": "0.4.0",
   "description": "Modular Pinterest UI tweaks — dark mode, bars/pin hiding, media autoplay.",
   "permissions": ["storage"],
   "icons": {
@@ -9,6 +9,15 @@
     "32": "img/icon32.png",
     "48": "img/icon48.png",
     "128": "img/icon128.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "betterpinterest@cluarain.github.io",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
   },
   "background": {
     "service_worker": "src/background/service-worker.js",
@@ -32,6 +41,7 @@
   "web_accessible_resources": [
     {
       "resources": [
+        "src/shared/browser.js",
         "src/content/core/registry.js",
         "src/content/core/storage.js",
         "src/content/core/observer.js",

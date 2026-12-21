@@ -7,13 +7,14 @@
  * group's features; its state is DERIVED — it owns no storage key), plus a
  * control for every declared feature setting (e.g. auto-scroll speed).
  *
- * chrome.storage.local stays the single source of truth: each change is written
+ * browser.storage.local stays the single source of truth: each change is written
  * there and the content script applies it via `storage.onChanged`. The popup
  * ALSO pings the background worker / active tab (message-routing flow per the
  * design doc) for immediate feedback.
  * ============================================================================
  */
 
+import { browser } from '../shared/browser.js';
 import { FEATURE_GROUPS, FEATURES, DEFAULT_STATE, getFeature } from '../content/features/index.js';
 import { Storage } from '../content/core/storage.js';
 import { settingKey, parseSettingKey } from '../content/core/registry.js';
@@ -390,7 +391,7 @@ async function setFeatureEnabled(featureId, enabled) {
 
   // 2) Notify the background worker (message-routing / extension point).
   try {
-    await chrome.runtime.sendMessage({ type: MESSAGE_TYPE, featureId, enabled });
+    await browser.runtime.sendMessage({ type: MESSAGE_TYPE, featureId, enabled });
   } catch {
     /* optional channel — the storage change already applies everywhere */
   }
@@ -399,8 +400,8 @@ async function setFeatureEnabled(featureId, enabled) {
   //    Pinterest page was opened before the extension was (re)loaded and
   //    needs a refresh — the storage events cover every other case.
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id) await chrome.tabs.sendMessage(tab.id, { type: MESSAGE_TYPE, featureId, enabled });
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    if (tab?.id) await browser.tabs.sendMessage(tab.id, { type: MESSAGE_TYPE, featureId, enabled });
   } catch {
     /* no content script in the active tab */
   }

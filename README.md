@@ -1,8 +1,8 @@
 # BetterPinterest
 
-A modular Chromium extension (Manifest V3) that tweaks the Pinterest interface
-through a popup with toggles. No account, no build step, no telemetry — just
-load it and flip the switches you want.
+A modular browser extension (Manifest V3) for Chromium and Firefox that tweaks
+the Pinterest interface through a popup with toggles. No account, no bundler
+or compiler, no telemetry — just load it and flip the switches you want.
 
 ## What it does
 
@@ -20,12 +20,13 @@ Toggles are grouped in the popup by what they affect:
 Every group header also carries a master switch that flips all toggles in its
 group at once (it shows a "mixed" state while only some of them are on).
 
-State persists per-browser in `chrome.storage.local`, so your toggles survive
-reloads and restarts.
+State persists per-browser in `browser.storage.local` (the promise-based
+WebExtension API; Chromium's `chrome.*` is aliased to it by the shared
+namespace shim), so your toggles survive reloads and restarts.
 
 ## How it works (short version)
 
-1. **State** lives in `chrome.storage.local` (single source of truth).
+1. **State** lives in `browser.storage.local` (single source of truth).
 2. **CSS does the styling.** One master stylesheet is injected once;
    toggling a feature only adds/removes a class on `<html>`. No flicker.
 3. **JS stays tiny.** Only features that need real logic run JavaScript;
@@ -47,11 +48,38 @@ reloads and restarts.
 4. **Load unpacked** → select the cloned `better-pinterest` folder
 5. Open `https://www.pinterest.com`, click the toolbar icon, flip a toggle.
 
+### Firefox
+
+The same codebase runs in Firefox 142+; Firefox needs a generated copy because
+Chromium and Firefox require different MV3 background declarations (Chromium
+rejects `background.scripts`, Firefox has no `background.service_worker`):
+
+1. Build the Firefox copy (plain Node, no dependencies):
+
+   ```bash
+   node scripts/build-firefox.mjs
+   ```
+
+   This writes `dist/firefox/` with a Firefox manifest (`background.scripts` +
+   browser metadata). Re-run it after pulling changes.
+2. Open `about:debugging#/runtime/this-firefox`
+3. Click **Load Temporary Add-on…**
+4. Select `dist/firefox/manifest.json`
+5. Open `https://www.pinterest.com`, click the toolbar icon, flip a toggle.
+
+A temporary add-on is removed when Firefox closes. For a persistent install,
+package/sign `dist/firefox/` through [addons.mozilla.org](https://addons.mozilla.org/developers/)
+(AMO requires the listed `browser_specific_settings.gecko.id`) or run
+`web-ext run --source-dir dist/firefox` during development.
+
 ## Notes / limitations
 
 - `darkMode` is intentionally minimal (base rules only).
 - `mediaAutoplay` is best-effort: browsers block unmuted autoplay, so videos
-  are forced to `muted` + `loop`.
+  are forced to `muted` + `loop`. On Chromium the page's `pause()` is patched
+  directly; on Firefox content scripts run in an isolated sandbox, so the
+  extension re-plays on the media `pause` event and via its 600 ms heartbeat
+  instead.
 - Pinterest re-rolls generated CSS class names on every deploy, so selectors
   are based on stable attributes (`data-test-id`, `aria-label`, roles).
 

@@ -1,13 +1,18 @@
 /**
  * storage.js
  * ============================================================================
- * Thin, promise-based wrapper around chrome.storage.local.
+ * Thin, promise-based wrapper around browser.storage.local.
  *
  * The extension storage is the SINGLE SOURCE OF TRUTH for every toggle.
  * Writing here automatically propagates to every open Pinterest tab via
  * `storage.onChanged` — no per-tab bookkeeping required.
+ *
+ * Uses the shared `browser` namespace alias (src/shared/browser.js) so the
+ * same promise-based calls work in Firefox and Chromium.
  * ============================================================================
  */
+
+import { browser } from '../../shared/browser.js';
 
 const DEFAULT_AREA = 'local';
 
@@ -17,7 +22,7 @@ export class Storage {
    */
   constructor(area = DEFAULT_AREA) {
     this.area = area;
-    this._area = chrome.storage[area];
+    this._area = browser.storage[area];
     if (!this._area) {
       throw new Error(`[pt-tweaker] Unknown storage area: ${area}`);
     }
@@ -75,8 +80,8 @@ export class Storage {
       if (area !== this.area) return;
       listener(changes);
     };
-    chrome.storage.onChanged.addListener(handler);
-    return () => chrome.storage.onChanged.removeListener(handler);
+    browser.storage.onChanged.addListener(handler);
+    return () => browser.storage.onChanged.removeListener(handler);
   }
 }
 
