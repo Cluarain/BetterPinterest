@@ -8,11 +8,14 @@ For the project overview and user installation, see [README.md](./README.md).
 1. **State** lives in `browser.storage.local` (single source of truth; see
    Cross-browser notes below).
 2. **CSS does the styling.** One master stylesheet is injected once
-   (`<style id="pt-master-styles">`); toggling a feature only adds/removes a
-   class on `<html>` (`pt-dark`, `pt-hide-search`, ...). No inline styles,
-   no `insertCSS` per toggle, no flicker.
-3. **JS stays tiny.** Only features that need real logic subclass `BaseFeature`;
-   the shared `FeatureRegistry` handles init / enable / disable / revert.
+   (`<style id="pt-master-styles">`); toggling a CSS feature only adds/removes
+   a class on `<html>` (`pt-dark`, `pt-hide-search`, ...). No `insertCSS` per
+   toggle, no flicker. JS features (media/carousel autoplay) may still touch
+   the elements they control directly — e.g. forcing `muted`/`loop`/`autoplay`
+   on `<video>` elements or clicking carousel dots.
+3. **JS stays focused.** Only features that need real logic subclass
+   `BaseFeature`; the shared `FeatureRegistry` handles init / enable / disable /
+   revert.
 
 There is **no bundler/compiler**: the content script uses dynamic `import()` of
 ES modules directly from `src/`. Chromium loads the repo root as-is; Firefox
@@ -78,9 +81,10 @@ uses a generated copy (`dist/firefox/`) from the dependency-free
     │   │   ├── darkMode.js     # CSS  → html.pt-dark
     │   │   ├── bars.js         # CSS  → bar features (auto-collected)
     │   │   ├── pinGlobal.js    # CSS  → global pin appearance (auto-collected)
-    │   │   └── mediaAutoplay.js# JS   → html.pt-autoplay-media + video logic
+    │   │   ├── mediaAutoplay.js # JS   → GIF / video / carousel autoplay (3 toggles)
+    │   │   └── autoScroll.js   # JS   → auto scroll (currently commented out in index.js)
     │   └── styles
-    │       └── master.css      # ALL visual rules, scoped to html classes
+    │       └── master.css      # visual rules, scoped to html classes (+ popup theme)
     └── popup
         ├── popup.html          # control panel markup
         ├── popup.css           # toggle switch styles
@@ -176,15 +180,17 @@ export const myFeature = {
 ```
 
 Read the current values from `this.settingValues` in `onEnable()` and react to
-live changes in the `onSettings(settings)` hook. Nothing else needs to change:
-`DEFAULT_STATE`, the popup control, the storage key and the change-routing in
-`content/index.js` are all derived from the schema.
+live changes in the `onSettings(settings)` hook. Number settings render inline
+on the feature's toggle row; `select` settings render on their own row below.
+Nothing else needs to change: `DEFAULT_STATE`, the popup control, the storage
+key and the change-routing in `content/index.js` are all derived from the
+schema.
 
 ## Group master switches (popup)
 
-Every group header in the popup carries a master switch that toggles all of the
-group's features at once. It owns **no storage key** — its visual state is
-derived from the group's feature switches:
+Every group header in the popup with 2+ features carries a master switch that
+toggles all of the group's features at once. It owns **no storage key** — its
+visual state is derived from the group's feature switches:
 
 | Group state | Master switch |
 | --- | --- |
@@ -202,14 +208,46 @@ and storage schema need no changes for it.
 
 ## Selector maintenance (important)
 
-Pinterest re-rolls generated CSS class names on every deploy. All selectors
-should rely on `data-test-id`, `aria-label`, or stable structural patterns
-(`#ids`, `:has(...)`, roles) — **never** generated classes like `.xyz123`.
+Pinterest re-rolls generated CSS class names on every deploy. Prefer
+`data-test-id`, `aria-label`, roles, or stable structural patterns (`#ids`,
+`:has(...)`) — never generated classes like `.xyz123`.
 
-The current rules in `master.css` / `MEDIA_SELECTORS` in `mediaAutoplay.js` use
-the placeholder selectors from the design doc; candidate selectors observed in
-community userscripts (2025–2026) are listed as comments in both files. When a
-toggle stops working, that is where to look first.
+The rules in `master.css` and the selector tables in `mediaAutoplay.js`
+(`GIF_SELECTORS`, `MEDIA_SELECTORS`, `CAROUSEL_SELECTORS`) target selectors
+observed in Pinterest markup, with legacy hooks kept as fallbacks where they
+are cheap and safe. When a toggle stops working, re-check those tables and the
+matching `master.css` block first; unused/candidate hooks are kept as comments
+beside the rule they replace.
+
+Stable hooks observed in the 2026-12 feed markup:
+
+- pin card root — `[data-test-pin-id]` on the card wrapper (legacy:
+  `[data-test-id="pin"]`); the card itself is `[aria-label="Pin card"]`.
+  Keep it 1:1 per pin (`mediaAutoplay.js` walks pins with `querySelectorAll`).
+- pin hover — `[data-test-id="quick-save-button"]` (Hide hover info); the
+  hover/menu layer keys off `[data-test-id="proactive-outreach-flyout"]` and
+  structural `[aria-label="Pin card"]` descendants (Hide menu). Semantic
+  candidates `[aria-label="More actions"]` / `button[aria-haspopup="true"]`
+  are noted for future rules; hashed `data-test-id`s such as `nvj6e6jt` are
+  not used.
+- pin header info — `[data-test-id="carousel-badge"]`,
+  `[data-test-id="carousel-pin"]>div>div.box_k` and
+  `[data-test-id="PinTypeIdentifier"]` (Hide header info).
+- carousel slides/dots — slides `[data-test-id^="carousel-swiper-"]`; dots row
+  `[data-test-id="carousel-ellipsis"]` with `[role="button"]` items carrying
+  `aria-label="Go to slide N of M"`; `autoSwipe()` clicks the next dot first
+  and falls back to editing the shared slide transform.
+- video pin until `<video>` mounts — poster image
+  `img[src*="/videos/"]` (plus `srcset`/`data-src*` variants; legacy:
+  `[data-test-id$="-vp"]` placeholder + `[data-test-id="PinTypeIdentifier"]`
+  duration chip).
+- mounted player — `[data-test-id="web-video-player"]` / `.player_1r video`.
+- GIF pins — `img[src*=".gif"]` variants (`src`, `srcset`, `data-src*`).
+
+Avoid matching hashed per-deploy test-ids (`wbhavp9m`, `ztf5kdsr`, `nvj6e6jt`,
+`w3cmzgvh`, ...) in new rules. A few structural `:nth-child(2)` fallbacks
+remain in `master.css` for hover/menu panels where no semantic hook has been
+found yet — replace them with semantic attributes as soon as one is available.
 
 ## Local dev install
 
@@ -283,11 +321,15 @@ and (when AMO secrets are configured) the signed Firefox `.xpi`.
 
 ## Notes / limitations
 
-- `darkMode` is intentionally minimal (base rules only) — the design doc plans
-  CSS-variable injection later.
+- `darkMode` overrides Pinterest's sema color variables (surfaces, text,
+  icons, borders, shadows) plus a few targeted component rules; its palette is
+  currently hard-coded in `master.css`.
+- `autoScroll.js` is kept in the tree but commented out in
+  `features/index.js`, so it is not registered in the popup or content
+  registry.
 - `mediaAutoplay` is best-effort: browsers block unmuted autoplay, so videos
-  are forced to `muted` + `loop`; GIF→video conversion restores the original
-  `<img>` if the replacement fails to load.
+  are forced to `muted` + `loop`; GIF pins keep the previous `src`/`srcset` in
+  data attributes so disabling the toggle restores the static thumbnail.
 - No build step: the content script uses dynamic `import()` of ES modules.
   Every imported module is listed under `web_accessible_resources` in
   `manifest.json` — keep that list in sync when adding feature files.

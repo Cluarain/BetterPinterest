@@ -20,14 +20,14 @@
    straight to a group's rules:
      GROUP · THEME          → darkMode
      GROUP · BARS & PANELS  → searchBar, tabsBar, leftMenu
-     GROUP · PINS           → hidePinMenu, hidePinHeader (features/pinGlobal.js)
-     GROUP · FEED & MEDIA   → mediaAutoplay
+     GROUP · PINS           → hidePinHeader, hidePinHover, hidePinMenu (features/pinGlobal.js)
+     GROUP · FEED & MEDIA   → gifAutoplay, videoAutoplay, carouselAutoplay (JS)
 
    === SELECTOR MAINTENANCE ===
-   The ACTIVE rules below use the *placeholder* selectors from the design doc.
-   Candidate selectors collected from community userscripts/styles
-   (verified 2025–2026) are listed as comments under each section — swap them
-   in and re-test whenever a toggle stops working.
+   The ACTIVE rules below target selectors observed in Pinterest markup
+   (`data-test-id`, `aria-label`, structural patterns). When a toggle stops
+   working, re-check these rules first; candidate/preferred hooks are kept in
+   comments beside the rule they replace.
    ============================================================================ */
 
 /* ============================================================================
@@ -544,7 +544,8 @@ html.pt-hide-tabs {
 }
 
 /* ---------------------------------------------------------------------------
-   4.1 Left Menu — html.pt-hide-left-menu      (feature: leftMenu)
+   4.1 Left Menu — html.pt-hide-left-menu           (feature: leftMenu)
+   Hides the sidebar navigation and reclaims its horizontal space.
 ---------------------------------------------------------------------------- */
 html.pt-hide-left-menu {
 
@@ -580,53 +581,68 @@ html.pt-hide-left-menu {
    ============================================================================ */
 
 /* ---------------------------------------------------------------------------
-   4.1 Pin Menu — html.pt-hide-pin-menu-footer   (feature: hidePinMenu)
-   Hides the "⋯" / more-options action menu shown on pin hover.
----------------------------------------------------------------------------- */
-html.pt-hide-pin-menu-footer {
-
-   [data-test-id="proactive-outreach-flyout"] {
-      display: none !important;
-   }
-
-   [data-test-id="pin-missing-alt-text"],
-   [data-test-id="pin-with-alt-text"] {
-      [data-test-id="pointer-events-wrapper"] {
-         display: none !important;
-      }
-   }
-}
-
-/*
-   Candidate selectors (seen in community scripts, 2025–2026):
-     - hover action overlay that holds Save + "⋯":
-         [data-test-id="main-pin-hover-overlay"]
-     - pin card containers:
-         [data-test-id="pin"], [data-grid-item="true"]
-     - the save button itself:
-         [data-test-id="SaveButton"]
-*/
-
-/* ---------------------------------------------------------------------------
-   4.1 Pin Header — html.pt-hide-pin-header      (feature: hidePinHeader)
-   Hides the pin type identifier chip in the pin header (idea-pin / video
-   badge, ...).
+   4.1 Pin Header — html.pt-hide-pin-header         (feature: hidePinHeader)
+   Hides the carousel badge/counter and the pin-type chip (duration, ...).
 ---------------------------------------------------------------------------- */
 html.pt-hide-pin-header {
 
+   [data-test-id="carousel-badge"],
    [data-test-id="carousel-pin"]>div>div.box_k,
    [data-test-id="PinTypeIdentifier"] {
       display: none !important;
    }
 }
 
-/* ============================================================================
-   GROUP · FEED & MEDIA                                (FEATURE_GROUPS: 'feed')
-   ============================================================================ */
+/* ---------------------------------------------------------------------------
+   4.1 Pin Menu — html.pt-hide-pin-menu-footer      (feature: hidePinMenu)
+   Hides the "⋯" more-options hover menu and its proactive-outreach flyout.
+---------------------------------------------------------------------------- */
+html.pt-hide-pin-menu-footer {
+
+   [data-test-id="proactive-outreach-flyout"],
+   [aria-label="Pin card"]>div>div>div:nth-child(2) {
+      display: none !important;
+   }
+
+}
 
 /* ---------------------------------------------------------------------------
-   4.2 Media Autoplay — html.pt-autoplay-media (feature: mediaAutoplay)
-   Styling for the <video> elements created by mediaAutoplay.js — kept here
-   (CSS) instead of inline styles, per the DRY approach.
+   4.1 Pin Hover — html.pt-hide-pin-hover           (feature: hidePinHover)
+   Hides the pin hover UI: quick-save button, source link and hover overlay.
 ---------------------------------------------------------------------------- */
-/* html.pt-autoplay-media video {} */
+html.pt-hide-pin-hover {
+
+   /* Legacy selector experiments (inactive). */
+   /* [aria-label="Pin card"] a+div {
+      transition: opacity .5s ease-out;
+      opacity: 1;
+   }
+
+   [aria-label="Pin card"]:has(.PinCard__imageWrapper>div>[data-test-id="pin-card-hover-overlay"]) {
+      a+div {
+         display: none !important;
+         opacity: 0 !important;
+         visibility: hidden !important;
+      }
+   } */
+
+   [data-test-id="quick-save-button"],
+   [aria-label="Pin card"] div:has(div>[data-test-id="pinrep-source-link"]),
+   [aria-label="Pin card"] div:has(>a)>div>div:nth-child(2) {
+      display: none !important;
+      opacity: 0 !important;
+      visibility: hidden !important;
+   }
+
+   /* [aria-label="Pin card"] a+div>div {
+      display: none !important;
+      opacity: 0 !important;
+      visibility: hidden !important;
+   } */
+}
+
+/* ============================================================================
+   GROUP · FEED & MEDIA                                (FEATURE_GROUPS: 'feed')
+   GIF / video / carousel autoplay are JS-driven (features/mediaAutoplay.js);
+   they have no active CSS rules in this stylesheet.
+   ============================================================================ */

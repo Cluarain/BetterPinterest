@@ -57,10 +57,12 @@ time, or use the signed `.xpi` once it is available.
 | **Hide left menu** | Hides the sidebar navigation |
 | **Hide search bar** | Hides the top search bar |
 | **Hide tabs bar** | Hides the tabs bar on the home feed |
-| **Hide pin menu** | Hides the "⋯" menu on pins |
-| **GIF autoplay** | Plays animated GIFs instead of static previews |
-| **Video autoplay** | Keeps feed videos playing |
-| **Carousel autoplay** | Automatically advances carousel pins |
+| **Hide header info** | Hides the pin-type badge and carousel counter |
+| **Hide hover info** | Hides the pin hover UI (quick-save and hover controls) |
+| **Hide menu** | Hides the "⋯" more-options menu and interactions on pins |
+| **Carousel autoplay** | Automatically advances carousel pins (adjustable interval in seconds) |
+| **GIF autoplay** | Swaps static GIF previews for the original animated `.gif` |
+| **Video autoplay** | Plays feed videos and bypasses Pinterest pause |
 
 Each group header also has an **All** switch that turns the whole group on or
 off at once.

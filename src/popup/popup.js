@@ -5,7 +5,7 @@
  * declared in `FEATURE_GROUPS` (src/content/features/index.js), a tri-state
  * master switch in every group header with 2+ features (flips all of the
  * group's features; its state is DERIVED — it owns no storage key), plus a
- * control for every declared feature setting (e.g. auto-scroll speed).
+ * control for every declared feature setting (e.g. carousel interval).
  *
  * browser.storage.local stays the single source of truth: each change is written
  * there and the content script applies it via `storage.onChanged`. The popup

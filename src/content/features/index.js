@@ -10,8 +10,8 @@
  *   darkMode.js      → Theme         (appearance)
  *   bars.js          → Bars & Panels (auto-collected: leftMenu, searchBar, ...)
  *   pinGlobal.js     → Pins          (auto-collected: every pin-appearance tweak)
- *   mediaAutoplay.js → Feed & Media  (JS)
- *   autoScroll.js    → Feed & Media  (JS, configurable)
+ *   mediaAutoplay.js → Feed & Media  (JS: carousel, GIF, video autoplay)
+ *   autoScroll.js    → Feed & Media  (JS, configurable; currently commented out below)
  *
  * Adding a feature:
  *   - a bar / pin feature → just `export const myFeature = { id, ... }` from
@@ -91,7 +91,7 @@ export const FEATURES = FEATURE_GROUPS.flatMap((group) => group.features);
  * Default persisted state — the fallback used when storage is empty (shared by
  * popup, content bootstrap and background onInstalled). Keys are feature ids
  * (boolean toggles) plus `<featureId>.<settingId>` for every declared setting
- * (e.g. `autoScroll.speed`).
+ * (e.g. `carouselAutoplay.interval`).
  * @type {Readonly<Record<string, boolean|string|number>>}
  */
 export const DEFAULT_STATE = Object.freeze({

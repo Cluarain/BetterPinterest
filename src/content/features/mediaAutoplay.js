@@ -11,11 +11,12 @@
  *
  *   Video Autoplay (htmlClass: `pt-autoplay-video`) → VideoAutoplayFeature
  *     1. Autoplay every <video> inside pins (muted + loop + playsinline).
- *     2. Force-reveal the "placeholders" — until hover Pinterest renders only
- *        a jpg (pinrep-video--placeholder) and never creates a <video>. We
- *        dispatch synthetic pointer/mouse events into the center of the pin
- *        so Pinterest injects the <video>, and the MutationObserver autoplays
- *        it right away.
+ *     2. Force-reveal the "placeholders" — until the player is mounted,
+ *        Pinterest renders only a poster image (new markup:
+ *        i.pinimg.com/videos/…; legacy: a `-vp` placeholder) and never
+ *        creates a <video>. We dispatch synthetic pointer/mouse events into
+ *        the center of the pin so Pinterest injects the <video>, and the
+ *        MutationObserver autoplays it right away.
  *     3. Aggressive autoplay bypass — overrides HTMLMediaElement.prototype.pause,
  *        force-plays every feed video that is ≥15% visible, keeps muted/loop/
  *        playsinline pinned via MutationObserver, and runs a 600 ms heartbeat
@@ -24,8 +25,10 @@
  *
  *   Carousel Autoplay (htmlClass: `pt-autoplay-carousel`) → CarouselAutoplayFeature
  *     1. Advances carousel pins one slide forward (wraps last→first) on a
- *        timer — the interval is a user setting (0.1–1000 s slider).
- *     2. Each pin keeps its own randomized schedule (±20% jitter + staggered
+ *        timer — the interval is a user setting (0.1–1000 s number input).
+ *        Clicks the next carousel dot when dots exist (letting Pinterest keep
+ *        its own state in sync) and falls back to editing the slide transform.
+ *     2. Each pin keeps its own randomized schedule (±50% jitter + staggered
  *        start) so visible carousels don't swipe in lockstep.
  *
  * Performance:
@@ -42,10 +45,34 @@
 import { BaseFeature } from '../core/registry.js';
 import { DomObserver } from '../core/observer.js';
 
+// ─── Shared selectors ────────────────────────────────────────────────────────
+
+/**
+ * Pin card root — exactly ONE element per pin. The carousel scheduler walks
+ * pins with querySelectorAll(), so a duplicate match would advance the same
+ * carousel several times per tick.
+ *
+ * 2026-12 feed update: `data-test-id="pin"` is gone. The card is now
+ * `<div data-test-pin-id="…" data-test-id="w3cmzgvh">` wrapping the
+ * `[aria-label="Pin card"]` role="group" (the legacy hook is kept so older
+ * layouts keep working).
+ */
+const PIN_ROOT = '[data-test-pin-id], [data-test-id="pin"]';
+
+/**
+ * What Pinterest renders instead of a <video> until the player is mounted:
+ *   - new markup — the video poster image served from `i.pinimg.com/videos/…`;
+ *   - legacy markup — an element whose data-test-id ends in `-vp`.
+ */
+const VIDEO_STANDIN =
+  'img[src*="/videos/"], img[srcset*="/videos/"], ' +
+  'img[data-src*="/videos/"], img[data-srcset*="/videos/"], ' +
+  '[data-test-id$="-vp"]';
+
 // ─── GIF selectors ───────────────────────────────────────────────────────────
 
 export const GIF_SELECTORS = {
-  pin: '[data-test-id="pin"]',
+  pin: PIN_ROOT,
   video: 'video',
 
   gifImg:
@@ -56,19 +83,22 @@ export const GIF_SELECTORS = {
 // ─── Video selectors ─────────────────────────────────────────────────────────
 
 export const MEDIA_SELECTORS = {
-  pin: '[data-test-id="pin"]',
+  pin: PIN_ROOT,
   video: 'video',
 
-  // Стабильная метка видео-пина — длительность "0:XX"
-  videoPinMarker: '[data-test-id="PinTypeIdentifier"]',
+  // Marker for a video pin: the duration chip «0:XX» in the legacy markup or a
+  // video-slide poster from i.pinimg.com/videos/… in the current markup.
+  videoPinMarker: `[data-test-id="PinTypeIdentifier"], ${VIDEO_STANDIN}`,
 
-  // Плейсхолдер: атрибут вида "9eb7584-vp" — хеш меняется, суффикс -vp стабилен
-  videoPlaceholder: '[data-test-id$="-vp"]',
+  // What Pinterest replaces with <video>: the video-slide poster in the current
+  // markup or an attribute such as "9eb7584-vp" in the legacy one (the hash
+  // changes between deploys, the -vp suffix stays stable).
+  videoPlaceholder: VIDEO_STANDIN,
 
-  // Загруженный плеер
-  videoPlayer: '.player_1r video',
+  // Mounted video player.
+  videoPlayer: '[data-test-id="web-video-player"], .player_1r video',
 
-  media: 'video, [data-test-id$="-vp"]',
+  media: `video, ${VIDEO_STANDIN}`,
 };
 
 // ─── Aggressive autoplay bypass constants ────────────────────────────────────
@@ -374,6 +404,9 @@ export class VideoAutoplayFeature extends BaseFeature {
     if (el.matches(MEDIA_SELECTORS.videoPlaceholder)) {
       const pin = el.closest(MEDIA_SELECTORS.pin);
       if (!pin || pin.dataset[HOVER_MARK] === '1') return;
+      // If the <video> is already mounted, don't simulate hover again.
+      // Neighbouring carousel slides keep their poster images in the DOM.
+      if (pin.querySelector(MEDIA_SELECTORS.video)) return;
       pin.dataset[HOVER_MARK] = '1';
       logDebug('_processOne — nudging pin to reveal video', pin);
       this._nudgePinToRevealVideo(pin);
@@ -382,20 +415,16 @@ export class VideoAutoplayFeature extends BaseFeature {
   }
 
   /**
-   * Pinterest only creates the <video> on hover. We dispatch synthetic
-   * pointer/mouse enter events into the center of the pin anchor, wait for the
-   * <video> to appear and release the hover right away so the pin does not get
-   * stuck in the hover state.
+   * Pinterest creates the <video> on hover. Dispatch synthetic pointer/mouse
+   * events to the center of the pin anchor to trigger the player mount.
    */
   _nudgePinToRevealVideo(pin) {
     const target = pin.querySelector('a[href*="/pin/"]') || pin;
 
-    // ⚠️ НЕТ scrollIntoView! Он и вызывал бесконечный автоскролл.
-    // Пин уже в viewport (это гарантирует вызывающий код),
-    // поэтому dispatch событий прямо по текущим координатам.
+    // ⚠️ Do NOT call scrollIntoView(): it caused an infinite-scroll loop.
+    // Events are dispatched at the element's current coordinates.
 
-    // Клампим координаты в границы viewport — иначе события на нулевых
-    // координатах не считаются "наведением".
+    // Clamp to the viewport bounds: events at (0, 0) are not recognised as hover.
     const r = target.getBoundingClientRect();
     const x = Math.max(1, Math.min(window.innerWidth - 1, r.left + r.width / 2));
     const y = Math.max(1, Math.min(window.innerHeight - 1, r.top + r.height / 2));
@@ -418,8 +447,7 @@ export class VideoAutoplayFeature extends BaseFeature {
   }
 
   _releasePin(pin) {
-    // Kept for API compatibility — no longer used by scrollIntoView path.
-    // The pin is marked '2' immediately in _nudgePinToRevealVideo.
+    // Intentionally a no-op: _nudgePinToRevealVideo marks the pin immediately.
     logDebug('_releasePin — deprecated, skipping:', pin);
   }
 
@@ -513,7 +541,8 @@ export class VideoAutoplayFeature extends BaseFeature {
 
     const pin = video.closest(MEDIA_SELECTORS.pin);
     if (pin && pin.dataset[HOVER_MARK] === '1') {
-      // Small delay so Pinterest has time to "bind" the video to the pin.
+      // Compatibility timer: _releasePin is a no-op; the pin was already
+      // marked '2' when _nudgePinToRevealVideo() ran.
       setTimeout(() => this._releasePin(pin), HOVER_RELEASE_AFTER_VIDEO_MS);
     }
   }
@@ -718,7 +747,7 @@ export class VideoAutoplayFeature extends BaseFeature {
       this._aggressiveVideos.forEach((video) => {
         if (video.paused && video.currentSrc) this._tryPlay(video);
       });
-    }, 600); // 2 checks per second
+    }, 600); // About 1.7 checks per second.
   }
 
   /** Fallback scan — walks all <video> in DOM and hooks any missed by observers. */
@@ -735,8 +764,10 @@ export class VideoAutoplayFeature extends BaseFeature {
   }
 
   /** Scans all pin cards for video pins that still lack a <video> element.
-   *  Uses PinTypeIdentifier (duration marker) to detect video pins, then
-   *  nudges the placeholder to trigger lazy video injection by Pinterest.
+   *  Video pins are detected by the duration chip (legacy PinTypeIdentifier)
+   *  or — in the current markup — by their poster image (`i.pinimg.com/videos/…`),
+   *  which Pinterest keeps until it mounts the player. The pin is then nudged
+   *  (synthetic hover) to trigger lazy video injection by Pinterest.
    */
   _scanVideoPins() {
     try {
@@ -744,35 +775,31 @@ export class VideoAutoplayFeature extends BaseFeature {
       let nudgedCount = 0;
 
       for (const pin of pins) {
-        // Уже нудили (через IO или через этот таймер) — пропускаем.
+        // Hover was already simulated via IO or this timer — skip the pin.
         const nudgeState = pin.dataset[HOVER_MARK];
-        if (nudgeState === '1') continue;                    // ещё в процессе — не трогаем
+        if (nudgeState === '1') continue;                    // In progress — skip.
         if (nudgeState === '2') {
           const lastAt = Number(pin.dataset.ptNudgeAt || 0);
-          if (Date.now() - lastAt < 10_000) continue;        // 10 сек кулдаун
+          if (Date.now() - lastAt < 10_000) continue;        // Cooldown — 10 seconds.
         }
 
-        // Это видео-пин? (метка длительности)
+        // Is this a video pin (video poster or legacy duration chip)?
         if (!pin.querySelector(MEDIA_SELECTORS.videoPinMarker)) continue;
 
-        // <video> уже создан — не трогаем.
+        // The <video> element already exists — skip the pin.
         if (pin.querySelector(MEDIA_SELECTORS.video)) continue;
 
-        // Есть плейсхолдер? Если нет — пин ещё не отрендерился.
-        if (!pin.querySelector(MEDIA_SELECTORS.videoPlaceholder)) continue;
+        // Require a VISIBLE placeholder: posters of hidden carousel slides sit
+        // outside the card bounds, so there is no point simulating hover there.
+        const placeholders = pin.querySelectorAll(MEDIA_SELECTORS.videoPlaceholder);
+        const hasVisible = Array.from(placeholders).some((el) =>
+          VideoAutoplayFeature._isVisibleInPin(el, pin),
+        );
+        if (!hasVisible) continue;
 
-        // КРИТИЧНО: нудим только то, что уже видно. Иначе:
-        //   scrollIntoView → infinite scroll → бесконечный цикл.
-        //   Без scrollIntoView — Pinterest всё равно проигнорирует
-        //   события за пределами viewport (его IO не видит пин).
-        const rect = pin.getBoundingClientRect();
-        const inViewport =
-          rect.bottom > 0 &&
-          rect.top < window.innerHeight &&
-          rect.right > 0 &&
-          rect.left < window.innerWidth;
-        if (!inViewport) continue;
-
+        // IMPORTANT: simulate hover only for visible elements. Otherwise
+        // scrollIntoView() can trigger an infinite scroll, and events dispatched
+        // outside the viewport are ignored by Pinterest.
         pin.dataset[HOVER_MARK] = '1';
         pin.dataset.ptNudgeAt = String(Date.now());
         this._nudgePinToRevealVideo(pin);
@@ -807,6 +834,22 @@ export class VideoAutoplayFeature extends BaseFeature {
       rect.bottom > window.innerHeight * 0.15 &&
       rect.left < window.innerWidth &&
       rect.right > 0
+    );
+  }
+
+  /** True when `el` is actually painted inside the pin card — a scrolled-out
+   *  carousel slide is translated past the card's edge, so it must not count
+   *  as a visible placeholder. */
+  static _isVisibleInPin(el, pin) {
+    if (!el?.getBoundingClientRect || !pin?.getBoundingClientRect) return false;
+    if (!VideoAutoplayFeature._isElementInViewport(el)) return false;
+    const r = el.getBoundingClientRect();
+    const p = pin.getBoundingClientRect();
+    return (
+      r.right > p.left &&
+      r.left < p.right &&
+      r.bottom > p.top &&
+      r.top < p.bottom
     );
   }
 
@@ -861,8 +904,10 @@ export const carouselAutoplay = {
 };
 
 export const CAROUSEL_SELECTORS = {
-  pin: '[data-test-id="pin"]',
+  pin: PIN_ROOT,
   swiper: '[data-test-id^="carousel-swiper-"]',
+  // Dots of the carousel with aria-label="Go to slide N of M".
+  dot: '[data-test-id="carousel-ellipsis"] [role="button"]',
 };
 
 /** Slides are 100% of the row wide; Pinterest shifts all of them via transform. */
@@ -876,13 +921,19 @@ const TICK_MS_MAX = 250;
 /**
  * Advance a pin's carousel one slide forward (wraps last → first).
  *
- * Pinterest renders slides as `[data-test-id^="carousel-swiper-"]` (min-width
- * 100%) in a flex row and positions them with `transform: translate(-N00%, 0%)`
- * on EVERY slide simultaneously. "Next slide" = +100%; at 0% wrap to
- * -(total-1)*100%. There are no public next/prev buttons in the DOM
- * (pointer-events: none on the slider rail), hence the direct style edit.
+ * Current markup: every carousel has a dots row
+ * (`[data-test-id="carousel-ellipsis"]`) whose `[role="button"]` items carry
+ * `aria-label="Go to slide N of M"` — clicking the NEXT dot lets Pinterest
+ * itself advance: it updates the transform, the active dot and mounts the
+ * <video> for the newly shown video slide.
  *
- * @param {Element} pin root `[data-test-id="pin"]`
+ * Fallback (no dots): Pinterest renders slides as
+ * `[data-test-id^="carousel-swiper-"]` (min-width 100%) in a flex row and
+ * positions them with `transform: translate(-N00%, 0%)` on EVERY slide
+ * simultaneously — translate(-k*100%) shows slide k+1, so "next" is -100%;
+ * from the last slide wrap to 0% without animating.
+ *
+ * @param {Element} pin root `[data-test-pin-id]` (legacy: `[data-test-id="pin"]`)
  * @returns {boolean} true if the slide actually moved
  */
 export function autoSwipe(pin) {
@@ -892,11 +943,23 @@ export function autoSwipe(pin) {
 
   // All slides share one transform — read the position from the first.
   const m = (swipers[0].style.transform || '').match(/translate\(\s*(-?\d+(?:\.\d+)?)%/);
-  if (!m) return false;
+  const currentPct = m ? parseFloat(m[1]) : 0;
+  const currentIdx = Math.max(0, Math.round(-currentPct / SLIDE_STEP_PCT));
 
-  let nextPct = parseFloat(m[1]) + SLIDE_STEP_PCT;
-  const wrap = nextPct > 0;
-  if (wrap) nextPct = -(swipers.length - 1) * SLIDE_STEP_PCT;
+  // Preferred: click the next dot — Pinterest keeps its own state in sync.
+  const dots = pin.querySelectorAll(CAROUSEL_SELECTORS.dot);
+  if (dots.length >= 2) {
+    const nextIdx = (currentIdx + 1) % dots.length;
+    dots[nextIdx].click();
+    return true;
+  }
+
+  // Fallback: edit the shared transform directly.
+  if (!m) return false;
+  const lastPct = -(swipers.length - 1) * SLIDE_STEP_PCT;
+  let nextPct = currentPct - SLIDE_STEP_PCT;
+  const wrap = nextPct < lastPct;
+  if (wrap) nextPct = 0;
   const transform = `translate(${nextPct}%, 0%)`;
 
   for (const s of swipers) {
@@ -904,7 +967,7 @@ export function autoSwipe(pin) {
       s.style.transform = transform;
       continue;
     }
-    // 0% → -(n-1)*100% must NOT animate (it would sweep through every slide).
+    // last → first must NOT animate (it would sweep through every slide).
     const prev = s.style.transition;
     s.style.transition = 'none';
     s.style.transform = transform;

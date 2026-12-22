@@ -206,6 +206,7 @@ body {
   font-size: 11px;
   line-height: 1.35;
   text-align: left;
+  text-wrap: balance;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
   opacity: 0;
   pointer-events: none;
@@ -375,7 +376,7 @@ body {
   transition: transform 0.15s;
 }
 
-/* ---------- Group master switch (header band of every group card) ---------- */
+/* ---------- Group master switch (header band of every group with 2+ toggles) ---------- */
 /* Same switch anatomy, slightly smaller. DOM order is input → "All" caption →
    track: the caption renders to the LEFT of the switch yet stays a later
    sibling of the invisible input, so general-sibling (~) selectors drive both

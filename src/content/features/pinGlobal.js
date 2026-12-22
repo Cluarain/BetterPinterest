@@ -10,10 +10,21 @@
  * `htmlClass`) to src/content/styles/master.css — no other file changes.
  *
  * Current features:
- *   hidePinHeader → html.pt-hide-pin-header       (pin header info)
- *   hidePinMenu   → html.pt-hide-pin-menu-footer  (hover "⋯" more-options menu)
+ *   hidePinHeader → html.pt-hide-pin-header        (Hide header info: type chip + carousel counter)
+ *   hidePinHover  → html.pt-hide-pin-hover         (Hide hover info: quick-save + hover UI)
+ *   hidePinMenu   → html.pt-hide-pin-menu-footer   (Hide menu: "⋯" more-options menu + interactions)
  * ============================================================================
  */
+
+export const hidePinHover = {
+  id: 'hidePinHover',
+  title: 'Hide hover info',
+  type: 'css',
+  htmlClass: 'pt-hide-pin-hover',
+  defaultValue: false,
+  description: 'Hides the pin hover UI',
+};
+
 
 export const hidePinMenu = {
   id: 'hidePinMenu',

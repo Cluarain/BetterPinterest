@@ -15,7 +15,7 @@
  *                      master.css). No per-feature JS styling code.
  *   FeatureRegistry  : registers features and owns the lifecycle
  *                      (init -> enable/disable -> apply/state).
- *   settingKey       : storage key for a feature setting (`autoScroll.speed`).
+ *   settingKey       : storage key for a feature setting (`carouselAutoplay.interval`).
  *   parseSettingKey  : inverse of settingKey — splits such keys back apart.
  * ============================================================================
  */
@@ -30,7 +30,7 @@ const CLASS_GUARD_MAX_REPAIRS = 50;
 const SETTING_SEPARATOR = '.';
 
 /**
- * Build the chrome.storage key for a feature *setting* (e.g. `autoScroll.speed`).
+ * Build the chrome.storage key for a feature *setting* (e.g. `carouselAutoplay.interval`).
  * Boolean toggles keep using the bare feature id as their key.
  * @param {string} featureId
  * @param {string} settingId
@@ -73,7 +73,7 @@ export class BaseFeature {
 
     /**
      * Declared settings schema — non-boolean options this feature exposes to the
-     * popup, e.g. `[{ id: 'speed', type: 'select', options: [...] }]`.
+     * popup, e.g. `[{ id: 'interval', type: 'number', min: 0.1, max: 1000 }]`.
      * @type {Array<Object>}
      */
     this.settings = Array.isArray(config.settings) ? config.settings : [];

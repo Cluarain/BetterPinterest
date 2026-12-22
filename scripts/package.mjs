@@ -17,7 +17,7 @@
  *
  * Usage:
  *   node scripts/package.mjs
- *   node scripts/package.mjs --tag v0.4.0   # also verify tag matches manifest version
+ *   node scripts/package.mjs --tag v0.4.1   # also verify tag matches manifest version
  */
 import fs from 'node:fs';
 import path from 'node:path';
