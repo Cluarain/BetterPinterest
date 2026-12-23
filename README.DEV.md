@@ -268,9 +268,11 @@ when a tag starting with `v` is pushed, and the tag must match `manifest.json`'s
 `version`:
 
 ```bash
-# 1. bump "version" in manifest.json (e.g. 0.4.1), commit, push to main
-git tag v0.4.1
-git push origin v0.4.1
+# 1. bump "version" in manifest.json, commit, and push to main
+# 2. tag the commit with the matching manifest version, then push that tag
+VERSION=$(node -p "require('./manifest.json').version")
+git tag "v$VERSION"
+git push origin "v$VERSION"
 ```
 
 Then watch **GitHub → Actions → Release**. When the run finishes, open
