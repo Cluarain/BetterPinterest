@@ -625,13 +625,15 @@ html.pt-hide-pin-hover {
          visibility: hidden !important;
       }
    } */
+   [aria-label="Pin card"] {
 
-   [data-test-id="quick-save-button"],
-   [aria-label="Pin card"] div:has(div>[data-test-id="pinrep-source-link"]),
-   [aria-label="Pin card"] div:has(>a)>div>div:nth-child(2) {
-      display: none !important;
-      opacity: 0 !important;
-      visibility: hidden !important;
+      [data-test-id="share-icon-button"],
+      [data-test-id="pin-card-hover-overlay"],
+      [data-test-id="quick-save-button"],
+      [data-test-id="pinrep-source-link"] {
+         /* display: none !important; */
+         opacity: 0 !important;
+      }
    }
 
    /* [aria-label="Pin card"] a+div>div {
