@@ -57,7 +57,8 @@ import { DomObserver } from '../core/observer.js';
  * `[aria-label="Pin card"]` role="group" (the legacy hook is kept so older
  * layouts keep working).
  */
-const PIN_ROOT = '[data-test-pin-id], [data-test-id="pin"]';
+const PIN_ROOT =
+  '[data-test-pin-id], [data-test-id="pin"], [data-test-id="gated-pin-rep"]';
 
 /**
  * What Pinterest renders instead of a <video> until the player is mounted:
@@ -88,7 +89,8 @@ export const MEDIA_SELECTORS = {
 
   // Marker for a video pin: the duration chip «0:XX» in the legacy markup or a
   // video-slide poster from i.pinimg.com/videos/… in the current markup.
-  videoPinMarker: `[data-test-id="PinTypeIdentifier"], ${VIDEO_STANDIN}`,
+  videoPinMarker:
+    `[data-test-id="PinTypeIdentifier"], [data-test-id="gated-pin-video"], ${VIDEO_STANDIN}`,
 
   // What Pinterest replaces with <video>: the video-slide poster in the current
   // markup or an attribute such as "9eb7584-vp" in the legacy one (the hash
@@ -386,10 +388,29 @@ export class VideoAutoplayFeature extends BaseFeature {
 
   // ─── Processing ──────────────────────────────────────────────────────────
 
+  /** First `<video>` that intersects the pin card (ignores off-screen carousel slides). */
+  _findVisibleVideoInPin(pin) {
+    if (!pin?.querySelectorAll) return null;
+    for (const video of pin.querySelectorAll(MEDIA_SELECTORS.video)) {
+      if (VideoAutoplayFeature._isVisibleInPin(video, pin)) return video;
+    }
+    return null;
+  }
+
+  _autoplayVisiblePinVideo(pin) {
+    const video = this._findVisibleVideoInPin(pin);
+    if (!video || video.dataset[MARK] === '1') return;
+    video.dataset[MARK] = '1';
+    this._autoplayVideo(video);
+    this._processAggressiveVideo(video);
+  }
+
   _processOne(el) {
     if (!(el instanceof Element)) return false;
 
     if (el.matches(MEDIA_SELECTORS.video)) {
+      const pin = el.closest(MEDIA_SELECTORS.pin);
+      if (pin && !VideoAutoplayFeature._isVisibleInPin(el, pin)) return false;
       if (el.dataset[MARK] === '1') return true;
       el.dataset[MARK] = '1';
       this._autoplayVideo(el);
@@ -399,12 +420,28 @@ export class VideoAutoplayFeature extends BaseFeature {
 
     if (el.matches(MEDIA_SELECTORS.videoPlaceholder)) {
       const pin = el.closest(MEDIA_SELECTORS.pin);
-      if (!pin || pin.dataset[HOVER_MARK]) return true;
-      // If the <video> is already mounted, don't simulate hover again.
-      // Neighbouring carousel slides keep their poster images in the DOM.
-      if (pin.querySelector(MEDIA_SELECTORS.video)) return true;
+      if (!pin) return true;
+
+      // Carousel pins keep every slide (and sometimes a mounted <video>) in the
+      // DOM — only the slide painted inside the card counts.
+      const visibleVideo = this._findVisibleVideoInPin(pin);
+      if (visibleVideo) {
+        this._autoplayVisiblePinVideo(pin);
+        return true;
+      }
+
       if (!VideoAutoplayFeature._isVisibleInPin(el, pin)) return false;
+
+      const posterKey = el.getAttribute('src')
+        || el.getAttribute('data-src')
+        || el.getAttribute('srcset')
+        || '';
+      if (pin.dataset.ptNudgePoster === posterKey && pin.dataset[HOVER_MARK]) {
+        return true;
+      }
+
       pin.dataset[HOVER_MARK] = '1';
+      pin.dataset.ptNudgePoster = posterKey;
       logDebug('_processOne — nudging pin to reveal video', pin);
       this._nudgePinToRevealVideo(pin);
       return true;
@@ -418,30 +455,53 @@ export class VideoAutoplayFeature extends BaseFeature {
    * events to the center of the pin anchor to trigger the player mount.
    */
   _nudgePinToRevealVideo(pin) {
-    const target = pin.querySelector('a[href*="/pin/"]') || pin;
-
-    // ⚠️ Do NOT call scrollIntoView(): it caused an infinite-scroll loop.
-    // Events are dispatched at the element's current coordinates.
-
-    // Clamp to the viewport bounds: events at (0, 0) are not recognised as hover.
-    const r = target.getBoundingClientRect();
-    const x = Math.max(1, Math.min(window.innerWidth - 1, r.left + r.width / 2));
-    const y = Math.max(1, Math.min(window.innerHeight - 1, r.top + r.height / 2));
-
-    for (const type of ['pointerover', 'pointermove', 'mouseover', 'mousemove']) {
-      try {
-        const Ctor = type.startsWith('pointer') ? PointerEvent : MouseEvent;
-        const init = {
-          bubbles: true, cancelable: true, composed: true, view: window,
-          clientX: x, clientY: y,
-        };
-        if (type.startsWith('pointer')) {
-          init.pointerId = 1; init.pointerType = 'mouse'; init.isPrimary = true;
-        }
-        target.dispatchEvent(new Ctor(type, init));
-      } catch { /* ignore */ }
+    // Pinterest often mounts the player before hover but keeps it paused until a
+    // real pointer enters the card — synthetic events cannot set :hover (and may
+    // check isTrusted). Prefer direct play() when a mounted player exists.
+    const mounted = pin.querySelector(MEDIA_SELECTORS.videoPlayer)
+      || pin.querySelector(MEDIA_SELECTORS.video);
+    if (mounted instanceof HTMLVideoElement) {
+      if (VideoAutoplayFeature._isVisibleInPin(mounted, pin)) {
+        this._autoplayVideo(mounted);
+        this._processAggressiveVideo(mounted);
+        this._forcePlayInViewport(mounted);
+      }
+      return;
     }
 
+    const poster = findVisibleVideoPoster(pin, (el) =>
+      VideoAutoplayFeature._isVisibleInPin(el, pin),
+    );
+
+    const candidates = [
+      poster,
+      pin.querySelector('[data-test-id="gated-pin-video"]'),
+      pin.querySelector('[data-test-id="pinrep-video"]'),
+      pin.querySelector('[aria-label="Pin card"]'),
+      pin.querySelector('a[href*="/pin/"]'),
+      pin,
+    ].filter((el, i, arr) => el instanceof Element && arr.indexOf(el) === i);
+
+    const target = candidates[0] || pin;
+    const point = this._centerOf(target);
+
+    // ⚠️ Do NOT call scrollIntoView(): it caused an infinite-scroll loop.
+    point.x = Math.max(1, Math.min(window.innerWidth - 1, point.x));
+    point.y = Math.max(1, Math.min(window.innerHeight - 1, point.y));
+
+    for (const el of candidates) {
+      this._dispatchPointer(el, 'enter', point);
+    }
+
+    // Also walk the hit-target stack at the focal point (some builds listen on
+    // ancestors returned by elementFromPoint, not the pin anchor).
+    let hit = document.elementFromPoint(point.x, point.y);
+    const seen = new Set();
+    for (let depth = 0; depth < 8 && hit && !seen.has(hit); depth++) {
+      seen.add(hit);
+      if (pin.contains(hit)) this._dispatchPointer(hit, 'enter', point);
+      hit = hit.parentElement;
+    }
   }
 
   _centerOf(el) {
@@ -506,7 +566,7 @@ export class VideoAutoplayFeature extends BaseFeature {
   // ─── Video autoplay ──────────────────────────────────────────────────────
 
   _autoplayVideo(video) {
-    if (video.dataset?.ptAutoplayed === '1') return;
+    if (video.dataset?.ptAutoplayed === '1' && !video.paused) return;
     video.dataset.ptAutoplayed = '1';
 
     video.muted = true;
@@ -526,22 +586,53 @@ export class VideoAutoplayFeature extends BaseFeature {
     kick();
 
     // Pinterest often swaps the blob: src after mounting — this resets
-    // playbackState. Restart on every key event.
-    video.addEventListener('loadeddata', kick, { once: true });
-    video.addEventListener('canplay', kick, { once: true });
-    video.addEventListener('loadedmetadata', kick, { once: true });
-    video.addEventListener('loadstart', kick, { once: true });
+    // playbackState. Restart on every key event (not `once` — src can change).
+    for (const type of ['loadeddata', 'canplay', 'loadedmetadata', 'loadstart', 'emptied']) {
+      video.addEventListener(type, kick);
+    }
 
+  }
+
+  /** Tag in-viewport feed videos so the pause() override can block Pinterest. */
+  _forcePlayInViewport(video) {
+    if (!(video instanceof HTMLMediaElement)) return;
+    if (video.closest(CLOSEUP_SELECTORS)) return;
+    if (!VideoAutoplayFeature._isElementInViewport(video)) return;
+    video.setAttribute(FORCE_PLAY_ATTR, 'true');
+    this._aggressiveVideos.add(video);
+    this._enforceAttributes(video);
   }
 
   _tryPlay(video) {
     try {
+      this._forcePlayInViewport(video);
       const r = video.play();
       if (r && typeof r.catch === 'function') {
         r.catch(() => { logDebug('_tryPlay — play() rejected', video); });
       }
     } catch (err) {
       logDebug('_tryPlay — play() threw', err, video);
+    }
+  }
+
+  /** Walk every feed <video> in/near the viewport and play() (Pinterest pauses until hover). */
+  _sweepVisibleFeedVideos() {
+    try {
+      for (const video of document.querySelectorAll(MEDIA_SELECTORS.video)) {
+        if (!(video instanceof HTMLVideoElement)) continue;
+        if (video.closest(CLOSEUP_SELECTORS)) continue;
+        if (!VideoAutoplayFeature._isElementInViewport(video)) continue;
+        if (!video.currentSrc && video.readyState < HTMLMediaElement.HAVE_METADATA) continue;
+
+        this._processAggressiveVideo(video);
+        this._forcePlayInViewport(video);
+        if (video.paused) {
+          this._autoplayVideo(video);
+          this._tryPlay(video);
+        }
+      }
+    } catch (err) {
+      logDebug('_sweepVisibleFeedVideos — error:', err);
     }
   }
 
@@ -584,18 +675,16 @@ export class VideoAutoplayFeature extends BaseFeature {
       for (const entry of entries) {
         const video = entry.target;
         if (!(video instanceof HTMLMediaElement)) continue;
-        if (entry.isIntersecting && entry.intersectionRatio > 0.15) {
-          video.setAttribute(FORCE_PLAY_ATTR, 'true');
-          this._aggressiveVideos.add(video);
-          this._enforceAttributes(video);
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.1) {
+          this._forcePlayInViewport(video);
           if (video.paused && video.currentSrc) this._tryPlay(video);
-        } else {
+        } else if (!entry.isIntersecting || entry.intersectionRatio < 0.05) {
           video.removeAttribute(FORCE_PLAY_ATTR);
           this._aggressiveVideos.delete(video);
           if (_originalPause) _originalPause.call(video);
         }
       }
-    }, { threshold: [0.15, 0.5, 0.8] });
+    }, { threshold: [0, 0.1, 0.15, 0.5, 0.8] });
 
     // Scan newly added DOM for videos.
     this._aggressiveMo = new MutationObserver((mutations) => {
@@ -627,8 +716,11 @@ export class VideoAutoplayFeature extends BaseFeature {
     // and nudges video pins that still lack a <video>.
     this._fallbackScanInterval = setInterval(() => {
       this._fallbackScan();
+      this._sweepVisibleFeedVideos();
       this._scanVideoPins();
     }, 2000);
+
+    this._sweepVisibleFeedVideos();
 
     logDebug('_installAggressiveAutoplay — done');
   }
@@ -731,6 +823,7 @@ export class VideoAutoplayFeature extends BaseFeature {
     if (this._heartbeatInterval) return;
     this._heartbeatInterval = setInterval(() => {
       if (document.hidden) return;
+      this._sweepVisibleFeedVideos();
       this._aggressiveVideos.forEach((video) => {
         if (video.paused && video.currentSrc) this._tryPlay(video);
       });
@@ -761,14 +854,13 @@ export class VideoAutoplayFeature extends BaseFeature {
       let nudgedCount = 0;
 
       for (const pin of pins) {
-        // Simulate hover at most once; retries can make Pinterest's hover UI flicker.
-        if (pin.dataset[HOVER_MARK]) continue;
+        if (this._findVisibleVideoInPin(pin)) {
+          this._autoplayVisiblePinVideo(pin);
+          continue;
+        }
 
         // Is this a video pin (video poster or legacy duration chip)?
         if (!pin.querySelector(MEDIA_SELECTORS.videoPinMarker)) continue;
-
-        // The <video> element already exists — skip the pin.
-        if (pin.querySelector(MEDIA_SELECTORS.video)) continue;
 
         // Prefer the video placeholder, but Pinterest may render an ordinary JPG.
         const poster = findVisibleVideoPoster(pin, (el) =>
@@ -776,10 +868,17 @@ export class VideoAutoplayFeature extends BaseFeature {
         );
         if (!poster) continue;
 
+        const posterKey = poster.getAttribute('src')
+          || poster.getAttribute('data-src')
+          || poster.getAttribute('srcset')
+          || '';
+        if (pin.dataset.ptNudgePoster === posterKey && pin.dataset[HOVER_MARK]) continue;
+
         // IMPORTANT: simulate hover only for visible elements. Otherwise
         // scrollIntoView() can trigger an infinite scroll, and events dispatched
         // outside the viewport are ignored by Pinterest.
         pin.dataset[HOVER_MARK] = '1';
+        pin.dataset.ptNudgePoster = posterKey;
         this._nudgePinToRevealVideo(pin);
         nudgedCount++;
       }
@@ -847,6 +946,7 @@ export class VideoAutoplayFeature extends BaseFeature {
 
     document.querySelectorAll('[data-pt-hover-nudged]').forEach((el) => {
       delete el.dataset.ptHoverNudged;
+      delete el.dataset.ptNudgePoster;
     });
     document.querySelectorAll('[data-pt-media-done="1"]').forEach((el) => {
       delete el.dataset.ptMediaDone;

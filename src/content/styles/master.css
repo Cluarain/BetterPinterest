@@ -633,6 +633,7 @@ html.pt-hide-pin-hover {
       [data-test-id="pinrep-source-link"] {
          /* display: none !important; */
          opacity: 0 !important;
+         pointer-events: none !important;
       }
    }
 

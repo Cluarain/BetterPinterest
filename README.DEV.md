@@ -222,7 +222,8 @@ beside the rule they replace.
 Stable hooks observed in the 2026-12 feed markup:
 
 - pin card root — `[data-test-pin-id]` on the card wrapper (legacy:
-  `[data-test-id="pin"]`); the card itself is `[aria-label="Pin card"]`.
+  `[data-test-id="pin"]`, signed-out/gated feed: `[data-test-id="gated-pin-rep"]`);
+  the card itself is `[aria-label="Pin card"]`.
   Keep it 1:1 per pin (`mediaAutoplay.js` walks pins with `querySelectorAll`).
 - pin hover — `[data-test-id="quick-save-button"]` (Hide hover info); the
   hover/menu layer keys off `[data-test-id="proactive-outreach-flyout"]` and
